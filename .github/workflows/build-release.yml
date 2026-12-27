@@ -36,6 +36,7 @@ jobs:
           i686-w64-mingw32-gcc -Os -o demo_x86.exe demo.c
           python3 obfshield.py demo_x64.exe -o artifacts/sample_x64.protected.exe --all
           python3 obfshield.py demo_x86.exe -o artifacts/sample_x86.protected.exe --all
+          x86_64-w64-mingw32-objdump -p artifacts/sample_x64.protected.exe | grep -A12 'Import Table' || true
           python3 - << 'PY'
           import importlib.util
           spec = importlib.util.spec_from_file_location('obf', 'obfshield.py')
