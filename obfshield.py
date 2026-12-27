@@ -1680,6 +1680,21 @@ def patch_stub(payload, raw_len, key, nonce, flags, opts, arch, blob_gap=0):
     s = s.replace('__BLOB_GAP__', str(blob_gap))
     return s
 
+def strip_empty_imports(path):
+    """Some toolchains emit a .idata section with only a zero terminator descriptor.
+    Clear the PE Import Directory entry when it contains no real imports."""
+    data = bytearray(Path(path).read_bytes())
+    try:
+        info = pe_info(data)
+        rva, sz = info['data_dirs'][1]
+        if rva and sz:
+            off = _rva_to_off(data, info, rva)
+            if off is not None and off + sz <= len(data) and not any(data[off:off+sz]):
+                struct.pack_into('<II', data, info['dd_off'] + 8, 0, 0)
+                Path(path).write_bytes(bytes(data))
+    except Exception:
+        pass
+
 def compile_stub(src, out_path, arch, mode, res_obj=None, pic=False):
     cc = find_compiler(arch)
     cmd = [cc, '-Os', '-s', '-fno-builtin', '-fno-stack-protector',
@@ -1696,6 +1711,7 @@ def compile_stub(src, out_path, arch, mode, res_obj=None, pic=False):
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
         raise RuntimeError('stub compile failed:\n' + r.stderr[-3000:])
+    strip_empty_imports(out_path)
     return cmd
 
 # =============================================================
