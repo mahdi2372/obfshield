@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.o
+*.exe
+*.dll
+*.bin
+*.zip
+*.tar.gz
+artifacts/
+release/
+*.ico
+*.rc

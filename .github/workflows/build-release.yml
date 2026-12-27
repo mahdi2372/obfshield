@@ -1,0 +1,88 @@
+name: build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+
+      - name: install mingw-w64
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends mingw-w64 python3 zip
+
+      - name: syntax check
+        run: python3 -m py_compile obfshield.py
+
+      - name: cross-build and verify x86 + x64
+        run: |
+          set -e
+          mkdir -p artifacts
+          cat > demo.c << 'C'
+          #include <windows.h>
+          int main(void){ MessageBoxA(0, "obfshield v3 test", "demo", 0); return 0; }
+          C
+          x86_64-w64-mingw32-gcc -Os -o demo_x64.exe demo.c
+          i686-w64-mingw32-gcc -Os -o demo_x86.exe demo.c
+          python3 obfshield.py demo_x64.exe -o artifacts/sample_x64.protected.exe --all
+          python3 obfshield.py demo_x86.exe -o artifacts/sample_x86.protected.exe --all
+          python3 - << 'PY'
+          import importlib.util
+          spec = importlib.util.spec_from_file_location('obf', 'obfshield.py')
+          obf = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(obf)
+          for f, want in [('artifacts/sample_x64.protected.exe', 'x64'),
+                          ('artifacts/sample_x86.protected.exe', 'x86')]:
+              d = open(f, 'rb').read()
+              i = obf.pe_info(d)
+              assert i['arch'] == want, (f, i['arch'])
+              assert i['data_dirs'][1][1] == 0, f + ' has an import table'
+              print(f, len(d), i['arch'], 'IAT=0 OK')
+          PY
+
+      - name: package artifacts
+        id: pack
+        run: |
+          set -e
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            VER="${TAG#v}"
+            RELEASE=1
+          else
+            TAG="v3-snapshot-${GITHUB_SHA::7}"
+            VER="${TAG#v}"
+            RELEASE=0
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
+          mkdir -p release
+          cp obfshield.py stub_v3.c README.md release/
+          cp artifacts/sample_x64.protected.exe artifacts/sample_x86.protected.exe release/
+          zip -rq "obfshield-${VER}-windows.zip" release
+          tar czf "obfshield-${VER}-source.tar.gz" obfshield.py stub_v3.c README.md .github
+          sha256sum "obfshield-${VER}-windows.zip" "obfshield-${VER}-source.tar.gz" > checksums.sha256
+          cat checksums.sha256
+
+      - name: publish release
+        if: steps.pack.outputs.release == '1' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.pack.outputs.tag }}
+        run: |
+          set -e
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" obfshield-*.zip obfshield-*.tar.gz checksums.sha256 --clobber
+          else
+            gh release create "$TAG" obfshield-*.zip obfshield-*.tar.gz checksums.sha256 \
+              --title "ObfShield v3 - $TAG" --generate-notes --target "$GITHUB_SHA"
+          fi
