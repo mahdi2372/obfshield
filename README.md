@@ -72,7 +72,7 @@ python3 obfshield.py payload.exe --profile stealth.json
 
 ## Releases / CI
 
-`.github/workflows/build-release.yml` runs on pushes to `main`, on `v*` tags, and via manual dispatch. It installs `mingw-w64`, compiles x86 + x64 demo payloads, protects them with `--all`, asserts both outputs have an empty import directory, packages the tool + samples + checksums, and publishes a GitHub Release when a `v*` tag is pushed (or on manual dispatch).
+`.github/workflows/build-release.yml` runs on pushes to `main`, on `v*` tags, and via manual dispatch. It installs `mingw-w64`, compiles temporary x86 + x64 payloads, protects them with `--all`, asserts both outputs have an empty import directory, deletes all temporary build files, and packages only the tool source + checksums into a GitHub Release when a `v*` tag is pushed (or on manual dispatch). No demo/sample binaries are included.
 
 ## Limits
 

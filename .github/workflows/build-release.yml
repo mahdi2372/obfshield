@@ -24,34 +24,35 @@ jobs:
       - name: syntax check
         run: python3 -m py_compile obfshield.py
 
-      - name: cross-build and verify x86 + x64
+      - name: cross-build verification (x86 + x64, temporary only)
         run: |
           set -e
-          mkdir -p artifacts
-          cat > demo.c << 'C'
+          CHK="$RUNNER_TEMP/obfshield_check"
+          mkdir -p "$CHK"
+          trap 'rm -rf "$CHK"' EXIT
+          cat > "$CHK/demo.c" << 'C'
           #include <windows.h>
           int main(void){ MessageBoxA(0, "obfshield v3 test", "demo", 0); return 0; }
           C
-          x86_64-w64-mingw32-gcc -Os -o demo_x64.exe demo.c
-          i686-w64-mingw32-gcc -Os -o demo_x86.exe demo.c
-          python3 obfshield.py demo_x64.exe -o artifacts/sample_x64.protected.exe --all
-          python3 obfshield.py demo_x86.exe -o artifacts/sample_x86.protected.exe --all
-          x86_64-w64-mingw32-objdump -p artifacts/sample_x64.protected.exe | grep -A12 'Import Table' || true
-          python3 - << 'PY'
-          import importlib.util
+          x86_64-w64-mingw32-gcc -Os -o "$CHK/demo_x64.exe" "$CHK/demo.c"
+          i686-w64-mingw32-gcc -Os -o "$CHK/demo_x86.exe" "$CHK/demo.c"
+          python3 obfshield.py "$CHK/demo_x64.exe" -o "$CHK/out_x64.exe" --all
+          python3 obfshield.py "$CHK/demo_x86.exe" -o "$CHK/out_x86.exe" --all
+          python3 - "$CHK" << 'PY'
+          import importlib.util, sys
           spec = importlib.util.spec_from_file_location('obf', 'obfshield.py')
           obf = importlib.util.module_from_spec(spec)
           spec.loader.exec_module(obf)
-          for f, want in [('artifacts/sample_x64.protected.exe', 'x64'),
-                          ('artifacts/sample_x86.protected.exe', 'x86')]:
-              d = open(f, 'rb').read()
+          chk = sys.argv[1]
+          for f, want in [('out_x64.exe', 'x64'), ('out_x86.exe', 'x86')]:
+              d = open(f'{chk}/{f}', 'rb').read()
               i = obf.pe_info(d)
               assert i['arch'] == want, (f, i['arch'])
               assert i['data_dirs'][1][1] == 0, f + ' has an import table'
               print(f, len(d), i['arch'], 'IAT=0 OK')
           PY
 
-      - name: package artifacts
+      - name: package source
         id: pack
         run: |
           set -e
@@ -68,7 +69,6 @@ jobs:
           echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
           mkdir -p release
           cp obfshield.py stub_v3.c README.md release/
-          cp artifacts/sample_x64.protected.exe artifacts/sample_x86.protected.exe release/
           zip -rq "obfshield-${VER}-windows.zip" release
           tar czf "obfshield-${VER}-source.tar.gz" obfshield.py stub_v3.c README.md .github
           sha256sum "obfshield-${VER}-windows.zip" "obfshield-${VER}-source.tar.gz" > checksums.sha256
