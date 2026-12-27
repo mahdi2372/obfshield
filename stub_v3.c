@@ -369,7 +369,7 @@ static int NtCall(int idx, uptr a1, uptr a2, uptr a3, uptr a4, uptr a5, uptr a6)
     register uptr x2 __asm__("rdx")  = a2;
     register uptr x3 __asm__("r8")   = a3;
     register uptr x4 __asm__("r9")   = a4;
-    register uint32_t ss __asm__("r11d") = g_sys[idx].ssn;
+    register uint32_t ss __asm__("r11") = g_sys[idx].ssn;
     register void* gt __asm__("rcx") = g_sys[idx].gadget;
     /* [rsp+40]=a5, [rsp+48]=a6, [rsp+56]=caller return addr; only volatile regs touched */
     __asm__ volatile(
